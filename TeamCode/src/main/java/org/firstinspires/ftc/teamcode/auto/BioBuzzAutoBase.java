@@ -35,18 +35,18 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * BLUE rotates every pose 180 degrees around field center (72, 72) via
  * {@code PoseFactory.degrees().mirrorAroundPoint(72.0, 72.0)}.
  *
- * <p><b>Routine:</b>
+ * <p><b>Routine (8 Pollen into Initial Hive Cell = Guaranteed Tip):</b>
  * <ol>
  *   <li>Start with back flush on Audience wall (Red) / Rear wall (Blue) at (36.0, 8.5, 90 deg),
  *       legal under G304, pre-loaded with 4 Pollen and already facing the Hive.</li>
  *   <li>Drive 27" to aligned launch pose while pre-spinning the PIDF flywheel; launch 4 pre-loaded
- *       Pollen into the initially raised Hive Cell (3 Nectar + 4 Pollen -&gt; Tip #1 = +20 pts).</li>
+ *       Pollen into the initially raised Hive Cell (4/8 Pollen).</li>
  *   <li>Face the Garden wall and strafe-sweep all 4 Garden Pollen into the centered 6.5" intake.</li>
- *   <li>Drive around the A-frame (staying on own half per G402) to the newly raised opposite Hive
- *       Cell and launch the 4 Garden Pollen (sets up partner for Tip #2 or scores +2 pts each;
- *       toggleable on Gamepad 1 Y to re-shoot initial Cell as a Tip #1 backup).</li>
- *   <li>Drive to the Loading Zone edge without touching the wall for BOTH Leave (+3) and
- *       Auto Park (+5).</li>
+ *   <li>Return straight to the same initial Hive Cell launch pose and launch all 4 Garden Pollen
+ *       (8/8 Pollen total -&gt; guaranteed Hive Tip = +20 pts; toggleable via Gamepad 1 Y in INIT
+ *       to shoot the Opposite Cell instead if Cycle 1 already tipped).</li>
+ *   <li>Curve safely left of the A-frame to the Loading Zone edge without touching the wall for
+ *       BOTH Leave (+3) and Auto Park (+5).</li>
  * </ol>
  */
 public abstract class BioBuzzAutoBase extends OpMode {
@@ -76,8 +76,8 @@ public abstract class BioBuzzAutoBase extends OpMode {
     public static double SHOOT_INITIAL_Y_IN = 22.0;
 
     /**
-     * Y coordinate (inches from Audience wall on Red) to launch into the newly raised opposite
-     * Rear Hive Cell (Cell opening at y = 90.6 in) after Tip #1.
+     * Y coordinate (inches from Audience wall on Red) to launch into the opposite Rear Hive Cell
+     * (Cell opening at y = 90.6 in) if toggled on via Gamepad 1 Y in INIT.
      */
     public static double SHOOT_OPPOSITE_Y_IN = 122.0;
 
@@ -105,10 +105,11 @@ public abstract class BioBuzzAutoBase extends OpMode {
 
     // ---- Pre-Match Strategy Toggle (Gamepad 1 Y during INIT) ----
     /**
-     * Default true: shoots the 4 Garden Pollen into the newly raised Opposite Cell after Tip #1.
-     * Toggle to false (Gamepad 1 Y in INIT) to shoot them into the Initial Cell as Tip #1 backup.
+     * Default false: returns to the SAME initial Hive Cell to launch the 4 Garden Pollen
+     * (4 preloads + 4 Garden = 8 Pollen total for a guaranteed Hive Tip).
+     * Toggle to true (Gamepad 1 Y in INIT) to drive to the Opposite Cell instead.
      */
-    private boolean secondCycleOppositeCell = true;
+    private boolean secondCycleOppositeCell = false;
     private boolean lastGamepadY = false;
 
     private final boolean isBlue;
@@ -194,9 +195,9 @@ public abstract class BioBuzzAutoBase extends OpMode {
         follower.update();
 
         telemetry.addData("Alliance", isBlue ? "BLUE (180 deg rotated)" : "RED");
-        telemetry.addData("Routine", "Preload (Tip #1) + Garden Sweep + Leave/Park");
+        telemetry.addData("Routine", "4 Preload + 4 Garden = 8 Pollen Tip + Leave/Park");
         telemetry.addData("Garden Shot Target [G1 Y]",
-                secondCycleOppositeCell ? "OPPOSITE CELL (post-tip)" : "INITIAL CELL (backup Tip #1)");
+                secondCycleOppositeCell ? "OPPOSITE CELL (post-tip)" : "SAME INITIAL CELL (8 Pollen Tip)");
         telemetry.addData("Start Pose", "(%.1f, %.1f, %.1f deg)",
                 startPose.x(), startPose.y(), Math.toDegrees(startPose.heading()));
         telemetry.addData("Pinpoint Pose", "(%.1f, %.1f, %.1f deg)",

@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "timestamp": "2027-01-01T23:03:59.532Z",
+  "timestamp": "2027-01-01T23:14:15.639Z",
   "startPoint": {
     "x": 36,
     "y": 8.5,
@@ -187,24 +187,15 @@
       "id": "line-mydkvmot-6d6fai",
       "endPoint": {
         "x": 59.25,
-        "y": 122
+        "y": 22
       },
-      "controlPoints": [
-        {
-          "x": 26,
-          "y": 64
-        },
-        {
-          "x": 34,
-          "y": 118
-        }
-      ],
+      "controlPoints": [],
       "heading": {
         "type": "linear",
         "reverse": true,
         "degrees": 0,
         "startDeg": 270,
-        "endDeg": 270,
+        "endDeg": 90,
         "piecewiseHeading": {
           "segments": [
             {
@@ -226,7 +217,7 @@
       "waitAfterMs": 0,
       "waitBeforeName": "",
       "waitAfterName": "",
-      "name": "Pull Off to Shoot 2 Opposite Cell"
+      "name": "Pull Off to Shoot 2 Initial Cell"
     },
     {
       "kind": "atomic",
@@ -235,12 +226,21 @@
         "x": 17,
         "y": 108
       },
-      "controlPoints": [],
+      "controlPoints": [
+        {
+          "x": 28,
+          "y": 44
+        },
+        {
+          "x": 28,
+          "y": 84
+        }
+      ],
       "heading": {
         "type": "linear",
         "reverse": true,
         "degrees": 0,
-        "startDeg": 270,
+        "startDeg": 90,
         "endDeg": 180,
         "piecewiseHeading": {
           "segments": [
