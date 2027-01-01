@@ -13,32 +13,40 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
- * Shared Pedro Pathing 3 autonomous base for FTC 2026-2027 BIOBUZZ.
+ * Shared Pedro Pathing 3 autonomous base for FTC 2026-2027 BIOBUZZ (1-Tip Preload + Garden,
+ * Pollen-only, no Flower mechanism required).
  *
- * <p><b>Robot Geometry (used to calculate every wall &amp; Flower clearance):</b>
+ * <p><b>Robot Geometry (used to calculate every wall &amp; Garden clearance):</b>
  * <ul>
  *   <li>Width (front with intake): 10.0 in (half-width = 5.0 in)</li>
  *   <li>Length (sides): 17.0 in (half-length = 8.5 in)</li>
- *   <li>Intake: 6.5 in wide, centered on the 10.0 in front face</li>
+ *   <li>Intake: 6.5 in wide, centered on the 10.0 in front face (1.75 in bumper on each side)</li>
  * </ul>
  *
+ * <p><b>Why the Garden Sweep Faces the Wall (270 deg on Red / 90 deg on Blue):</b>
+ * Because the 4 Garden Pollen sit touching the perimeter wall (centers 1.4 in from wall) and our
+ * 10" wide robot has 1.75" of frame on each side of the centered 6.5" intake, driving parallel
+ * to the wall would push balls with the side bumper. Facing straight into the wall at
+ * {@code y = 9.3 in} puts the centered 6.5" intake face 0.8 in from the wall, directly over every
+ * ball center as we strafe from {@code x = 20.5 in} to {@code x = 5.5 in}.
+ *
  * <p><b>Field Symmetry (BIOBUZZ 144" x 144" Pedro Coordinates):</b>
- * All poses are authored for the RED alliance (origin (0, 0) at Red-Audience corner, +X toward
- * Blue wall, +Y toward Rear wall). Because BIOBUZZ is 180-degree rotationally symmetric around
- * field center (72, 72), BLUE automatically rotates every pose via
+ * All poses are authored for RED (stays strictly on Red's half x &lt; 72" per Rule G402).
+ * BLUE rotates every pose 180 degrees around field center (72, 72) via
  * {@code PoseFactory.degrees().mirrorAroundPoint(72.0, 72.0)}.
  *
  * <p><b>Routine:</b>
  * <ol>
- *   <li>Start flush against alliance wall (legal under G304), pre-loaded with 4 Pollen.</li>
- *   <li>Drive to aligned launch pose while pre-spinning the PIDF flywheel; launch 4 Pollen into
- *       the initially raised Hive Cell (starts with 3 Nectar -> Tips Hive for +20 pts).</li>
- *   <li>Drive to the alliance Flower (default) or Garden to intake up to 4 more Pollen using the
- *       centered 6.5" front intake.</li>
- *   <li>Drive back to launch pose (either initial Cell to guarantee the Tip, or around the
- *       A-frame to the newly raised opposite Cell) and launch collected Pollen.</li>
- *   <li>Drive to the Loading Zone edge without touching the perimeter wall to earn BOTH
- *       LEAVE (+3 pts) and AUTO PARK (+5 pts).</li>
+ *   <li>Start with back flush on Audience wall (Red) / Rear wall (Blue) at (36.0, 8.5, 90 deg),
+ *       legal under G304, pre-loaded with 4 Pollen and already facing the Hive.</li>
+ *   <li>Drive 27" to aligned launch pose while pre-spinning the PIDF flywheel; launch 4 pre-loaded
+ *       Pollen into the initially raised Hive Cell (3 Nectar + 4 Pollen -&gt; Tip #1 = +20 pts).</li>
+ *   <li>Face the Garden wall and strafe-sweep all 4 Garden Pollen into the centered 6.5" intake.</li>
+ *   <li>Drive around the A-frame (staying on own half per G402) to the newly raised opposite Hive
+ *       Cell and launch the 4 Garden Pollen (sets up partner for Tip #2 or scores +2 pts each;
+ *       toggleable on Gamepad 1 Y to re-shoot initial Cell as a Tip #1 backup).</li>
+ *   <li>Drive to the Loading Zone edge without touching the wall for BOTH Leave (+3) and
+ *       Auto Park (+5).</li>
  * </ol>
  */
 public abstract class BioBuzzAutoBase extends OpMode {
@@ -53,9 +61,6 @@ public abstract class BioBuzzAutoBase extends OpMode {
     // ---- BIOBUZZ Field Geometry (inches, 144" x 144") ----
     public static final double FIELD_CENTER_IN = 72.0;
     public static final double RED_HIVE_X_IN = 59.25;
-    public static final double RED_FLOWER_X_IN = 3.54;
-    public static final double RED_FLOWER_Y_IN = 48.0;
-    public static final double FLOWER_OUTER_RADIUS_IN = 2.75;
 
     // ---- Tunable Launch & Timing Constants ----
     /**
@@ -65,25 +70,29 @@ public abstract class BioBuzzAutoBase extends OpMode {
     public static double SHOOTER_HEADING_OFFSET_DEG = 0.0;
 
     /**
-     * Y coordinate (inches from Audience wall on Red) to launch into the Audience Hive Cell
-     * (Cell opening is at y = 53.4 in). Lower = farther shot, higher = closer shot.
+     * Y coordinate (inches from Audience wall on Red) to launch into the initial Audience Hive
+     * Cell (Cell opening at y = 53.4 in). Lower = farther shot, higher = closer shot.
      */
     public static double SHOOT_INITIAL_Y_IN = 22.0;
 
     /**
-     * Y coordinate (inches from Audience wall on Red) to launch into the opposite Rear Hive Cell
-     * (Cell opening is at y = 90.6 in) if Cycle 1 already tipped the Hive.
+     * Y coordinate (inches from Audience wall on Red) to launch into the newly raised opposite
+     * Rear Hive Cell (Cell opening at y = 90.6 in) after Tip #1.
      */
     public static double SHOOT_OPPOSITE_Y_IN = 122.0;
 
-    /** How long (seconds) to feed/shoot a full load of up to 4 Pollen once at launch pose. */
+    /**
+     * Robot center Y while facing the Audience wall (270 deg) to sweep Red Garden.
+     * Front intake edge sits at (GARDEN_SWEEP_Y_IN - 8.5) = 0.8 in from the wall, right over the
+     * 2.8" Pollen ball centers (1.4 in from wall).
+     */
+    public static double GARDEN_SWEEP_Y_IN = HALF_LENGTH_IN + 0.8; // 9.3 in
+
+    /** How long (seconds) to feed/shoot up to 4 Pollen once at launch pose. */
     public static double SHOOT_DURATION_SEC = 3.2;
 
-    /** How long (seconds) to dwell at the Flower retrieval opening while intaking 4 Pollen. */
-    public static double FLOWER_INTAKE_DWELL_SEC = 1.8;
-
-    /** Extra dwell (seconds) at the end of a Garden sweep so the last Pollen enters the hopper. */
-    public static double GARDEN_INTAKE_DWELL_SEC = 0.6;
+    /** Brief dwell (seconds) at the end of the Garden strafe sweep so the 4th Pollen seats cleanly. */
+    public static double GARDEN_END_DWELL_SEC = 0.6;
 
     /** Max time (seconds) allowed for any single path segment before advancing safely. */
     public static double PATH_TIMEOUT_SEC = 6.0;
@@ -94,11 +103,12 @@ public abstract class BioBuzzAutoBase extends OpMode {
      */
     public static double FORCE_PARK_TIME_SEC = 25.5;
 
-    // ---- Strategy Toggles (can also be toggled in INIT via Gamepad 1 X / Y) ----
-    private boolean intakeFromFlower = true;          // true = Flower (4 stacked), false = Garden sweep
-    private boolean secondCycleOppositeCell = false;  // false = initial Cell, true = newly raised Cell
-
-    private boolean lastGamepadX = false;
+    // ---- Pre-Match Strategy Toggle (Gamepad 1 Y during INIT) ----
+    /**
+     * Default true: shoots the 4 Garden Pollen into the newly raised Opposite Cell after Tip #1.
+     * Toggle to false (Gamepad 1 Y in INIT) to shoot them into the Initial Cell as Tip #1 backup.
+     */
+    private boolean secondCycleOppositeCell = true;
     private boolean lastGamepadY = false;
 
     private final boolean isBlue;
@@ -110,33 +120,33 @@ public abstract class BioBuzzAutoBase extends OpMode {
     // ---- Key Poses ----
     private Pose startPose;
     private Pose shootInitialPose;
-    private Pose shootOppositePose;
-    private Pose flowerApproachPose;
-    private Pose flowerIntakePose;
-    private Pose gardenApproachPose;
+    private Pose gardenEntryPose;
+    private Pose gardenSweepStartPose;
     private Pose gardenSweepEndPose;
+    private Pose gardenPullOffPose;
+    private Pose shootOppositePose;
     private Pose parkPose;
 
     // ---- Paths ----
     private Path startToShoot1;
-    private Path shoot1ToFlowerApproach;
-    private Path flowerApproachToIntake;
-    private Path flowerIntakeToBackout;
-    private Path shoot1ToGardenApproach;
-    private Path gardenSweep;
-    private Path intakeToShoot2Initial;
-    private Path intakeToShoot2Opposite;
-    private Path shootInitialToPark;
+    private Path shoot1ToGardenEntry;
+    private Path gardenEntryToWall;
+    private Path gardenStrafeSweep;
+    private Path gardenEndToPullOff;
+    private Path pullOffToShoot2Opposite;
+    private Path pullOffToShoot2Initial;
     private Path shootOppositeToPark;
+    private Path shootInitialToPark;
 
     // ---- State Machine ----
     private enum AutoState {
         DRIVE_TO_SHOOT_1,
         SHOOT_1,
-        DRIVE_TO_INTAKE_APPROACH,
-        DRIVE_TO_INTAKE,
-        INTAKE_DWELL,
-        BACKOUT_FROM_INTAKE,
+        DRIVE_TO_GARDEN_ENTRY,
+        DIP_INTO_GARDEN,
+        SWEEP_GARDEN,
+        GARDEN_DWELL,
+        PULL_OFF_GARDEN,
         DRIVE_TO_SHOOT_2,
         SHOOT_2,
         DRIVE_TO_PARK,
@@ -168,19 +178,14 @@ public abstract class BioBuzzAutoBase extends OpMode {
         follower.update();
 
         telemetry.addData("Alliance", isBlue ? "BLUE" : "RED");
+        telemetry.addData("Mode", "1-Tip Preload + Garden (Pollen only)");
         telemetry.addData("Status", "Initialized - Ready");
         telemetry.update();
     }
 
     @Override
     public void init_loop() {
-        // Allow pre-match strategy toggles on Gamepad 1 without re-deploying code
-        if (gamepad1.x && !lastGamepadX) {
-            intakeFromFlower = !intakeFromFlower;
-            buildPaths();
-        }
-        lastGamepadX = gamepad1.x;
-
+        // Pre-match toggle for Cycle 2 target Cell on Gamepad 1 Y
         if (gamepad1.y && !lastGamepadY) {
             secondCycleOppositeCell = !secondCycleOppositeCell;
         }
@@ -189,8 +194,9 @@ public abstract class BioBuzzAutoBase extends OpMode {
         follower.update();
 
         telemetry.addData("Alliance", isBlue ? "BLUE (180 deg rotated)" : "RED");
-        telemetry.addData("Intake Source [G1 X]", intakeFromFlower ? "FLOWER (4 stacked)" : "GARDEN (wall sweep)");
-        telemetry.addData("Cycle 2 Target [G1 Y]", secondCycleOppositeCell ? "OPPOSITE CELL (post-tip)" : "INITIAL CELL (ensure tip)");
+        telemetry.addData("Routine", "Preload (Tip #1) + Garden Sweep + Leave/Park");
+        telemetry.addData("Garden Shot Target [G1 Y]",
+                secondCycleOppositeCell ? "OPPOSITE CELL (post-tip)" : "INITIAL CELL (backup Tip #1)");
         telemetry.addData("Start Pose", "(%.1f, %.1f, %.1f deg)",
                 startPose.x(), startPose.y(), Math.toDegrees(startPose.heading()));
         telemetry.addData("Pinpoint Pose", "(%.1f, %.1f, %.1f deg)",
@@ -203,7 +209,7 @@ public abstract class BioBuzzAutoBase extends OpMode {
         matchTimer.reset();
         stateTimer.reset();
 
-        // Re-lock starting pose at START in case robot was nudged during init wait
+        // Re-lock starting pose at START in case robot was nudged while waiting
         follower.setPose(startPose);
         follower.update();
 
@@ -232,38 +238,40 @@ public abstract class BioBuzzAutoBase extends OpMode {
             case SHOOT_1:
                 mechanisms.setState(BioBuzzMechanisms.State.SHOOT);
                 if (stateTimer.seconds() >= SHOOT_DURATION_SEC) {
-                    enterState(AutoState.DRIVE_TO_INTAKE_APPROACH);
+                    enterState(AutoState.DRIVE_TO_GARDEN_ENTRY);
                 }
                 break;
 
-            case DRIVE_TO_INTAKE_APPROACH:
+            case DRIVE_TO_GARDEN_ENTRY:
                 mechanisms.setState(BioBuzzMechanisms.State.IDLE);
                 if (isPathDone()) {
-                    enterState(AutoState.DRIVE_TO_INTAKE);
+                    enterState(AutoState.DIP_INTO_GARDEN);
                 }
                 break;
 
-            case DRIVE_TO_INTAKE:
+            case DIP_INTO_GARDEN:
                 mechanisms.setState(BioBuzzMechanisms.State.INTAKE);
                 if (isPathDone()) {
-                    enterState(AutoState.INTAKE_DWELL);
+                    enterState(AutoState.SWEEP_GARDEN);
                 }
                 break;
 
-            case INTAKE_DWELL:
+            case SWEEP_GARDEN:
                 mechanisms.setState(BioBuzzMechanisms.State.INTAKE);
-                double dwell = intakeFromFlower ? FLOWER_INTAKE_DWELL_SEC : GARDEN_INTAKE_DWELL_SEC;
-                if (stateTimer.seconds() >= dwell) {
-                    if (intakeFromFlower) {
-                        enterState(AutoState.BACKOUT_FROM_INTAKE);
-                    } else {
-                        enterState(AutoState.DRIVE_TO_SHOOT_2);
-                    }
+                if (isPathDone()) {
+                    enterState(AutoState.GARDEN_DWELL);
                 }
                 break;
 
-            case BACKOUT_FROM_INTAKE:
-                // Keep intake spinning briefly while backing clear of the Flower so final Pollen seats
+            case GARDEN_DWELL:
+                mechanisms.setState(BioBuzzMechanisms.State.INTAKE);
+                if (stateTimer.seconds() >= GARDEN_END_DWELL_SEC) {
+                    enterState(AutoState.PULL_OFF_GARDEN);
+                }
+                break;
+
+            case PULL_OFF_GARDEN:
+                // Keep intake spinning briefly while pulling off the corner and starting flywheel prespin
                 mechanisms.setState(BioBuzzMechanisms.State.INTAKE_AND_PRESPIN);
                 if (isPathDone()) {
                     enterState(AutoState.DRIVE_TO_SHOOT_2);
@@ -323,79 +331,74 @@ public abstract class BioBuzzAutoBase extends OpMode {
     }
 
     private void buildPoses() {
-        // 1. Start flush with back against Red perimeter wall (x = 0 -> center x = 8.5 in),
-        //    y = 24.0 in (clear of Garden y=[0,2] and Red Flower y=48.0).
-        startPose = poses.of(HALF_LENGTH_IN, 24.0, 0.0);
+        // 1. Fast Audience-wall start (legal under G304):
+        //    Back flush on Audience wall (y = 0 -> center y = 8.5 in), x = 36.0 in
+        //    (cleanly right of Red Garden [0, 23], well left of midline x = 72, already facing Hive).
+        startPose = poses.of(36.0, HALF_LENGTH_IN, 90.0);
 
-        // 2. Aligned launch pose facing straight into the initially raised Hive Cell
+        // 2. Cycle 1 launch pose facing straight into initially raised Audience Hive Cell
         //    (Red Audience Cell opening at x = 59.25, y = 53.4).
         shootInitialPose = poses.of(RED_HIVE_X_IN, SHOOT_INITIAL_Y_IN, 90.0 + SHOOTER_HEADING_OFFSET_DEG);
 
-        // 3. Aligned launch pose facing straight into the opposite Hive Cell after Tip #1
+        // 3. Red Garden wall-facing sweep poses (4 Pollen at x = 2.88, 8.63, 14.38, 20.13; y = 1.48):
+        //    Facing 270 deg points the 6.5" centered front intake straight at the Audience wall.
+        //    Sweeping x = 20.5 -> 5.5 keeps 0.5" side clearance from Red wall (x = 0) while the
+        //    6.5" intake spans x = 2.25" to 23.75" across all 4 Pollen!
+        gardenEntryPose = poses.of(20.5, 13.5, 270.0);
+        gardenSweepStartPose = poses.of(20.5, GARDEN_SWEEP_Y_IN, 270.0);
+        gardenSweepEndPose = poses.of(HALF_WIDTH_IN + 0.5, GARDEN_SWEEP_Y_IN, 270.0); // x = 5.5 in
+        gardenPullOffPose = poses.of(12.0, 22.0, 270.0);
+
+        // 4. Cycle 2 launch pose facing straight into newly raised Opposite (Rear) Hive Cell
         //    (Red Rear Cell opening at x = 59.25, y = 90.6).
         shootOppositePose = poses.of(RED_HIVE_X_IN, SHOOT_OPPOSITE_Y_IN, 270.0 + SHOOTER_HEADING_OFFSET_DEG);
 
-        // 4. Red Flower intake poses (Flower axis at x = 3.54, y = 48.0; opening faces +X).
-        //    With 17" length (half = 8.5"), front edge sits at x = center - 8.5 when facing 180 deg.
-        //    At center x = 14.8, front 6.5" centered intake sits at x = 6.3 (right at Flower opening).
-        double flowerIntakeCenterX = RED_FLOWER_X_IN + FLOWER_OUTER_RADIUS_IN + HALF_LENGTH_IN; // 14.79 in
-        flowerApproachPose = poses.of(24.0, RED_FLOWER_Y_IN, 180.0);
-        flowerIntakePose = poses.of(flowerIntakeCenterX, RED_FLOWER_Y_IN, 180.0);
-
-        // 5. Optional Red Garden sweep poses (4 Pollen along y = 0..2, x = 0..23).
-        //    Robot width = 10" (half = 5.0"), centered 6.5" intake spans y = center - 3.25 to +3.25.
-        //    Sweeping at y = 5.5 keeps side 0.5" off wall while intake catches Garden balls.
-        gardenApproachPose = poses.of(28.0, HALF_WIDTH_IN + 0.5, 180.0);
-        gardenSweepEndPose = poses.of(HALF_LENGTH_IN + 2.0, HALF_WIDTH_IN + 0.5, 180.0);
-
-        // 6. Leave (+3) + Auto Park (+5) pose:
+        // 5. Leave (+3) + Auto Park (+5) pose:
         //    Red Loading Zone is x = [0, 11.0], y = [96.5, 119.5].
-        //    At x = 17.0 facing 180 deg, robot spans x = [8.5, 25.5]: 2.5" inside Loading Zone
-        //    AND 8.5" completely clear of the perimeter wall (x = 0)!
+        //    At (17.0, 108.0, 180 deg), robot spans x = [8.5, 25.5]: 2.5" inside Loading Zone
+        //    AND 8.5" completely clear of the Red perimeter wall (x = 0)!
         parkPose = poses.of(17.0, 108.0, 180.0);
     }
 
     private void buildPaths() {
-        // Start -> Cycle 1 Launch
+        // Start -> Cycle 1 Launch (short 27" diagonal slide, already facing 90 deg!)
         startToShoot1 = line(startPose, shootInitialPose)
                 .linear(startPose, shootInitialPose);
 
-        // Cycle 1 Launch -> Flower Approach -> Flower Intake -> Backout
-        Pose flowerMidControl = poses.of(36.0, 32.0, 135.0);
-        shoot1ToFlowerApproach = curve(shootInitialPose, flowerMidControl, flowerApproachPose)
-                .linear(shootInitialPose, flowerApproachPose);
-        flowerApproachToIntake = line(flowerApproachPose, flowerIntakePose)
-                .constant(flowerIntakePose);
-        flowerIntakeToBackout = line(flowerIntakePose, flowerApproachPose)
-                .constant(flowerApproachPose);
+        // Cycle 1 Launch -> Garden Entry (rotates from 90 deg to face Audience wall at 270 deg)
+        shoot1ToGardenEntry = curve(shootInitialPose, poses.of(38.0, 24.0, 180.0), gardenEntryPose)
+                .linear(shootInitialPose, gardenEntryPose);
 
-        // Cycle 1 Launch -> Garden Approach -> Garden Sweep
-        shoot1ToGardenApproach = line(shootInitialPose, gardenApproachPose)
-                .linear(shootInitialPose, gardenApproachPose);
-        gardenSweep = line(gardenApproachPose, gardenSweepEndPose)
+        // Dip straight into Garden row -> Strafe across all 4 Pollen -> Pull off corner
+        gardenEntryToWall = line(gardenEntryPose, gardenSweepStartPose)
+                .constant(gardenSweepStartPose);
+        gardenStrafeSweep = line(gardenSweepStartPose, gardenSweepEndPose)
                 .constant(gardenSweepEndPose);
+        gardenEndToPullOff = line(gardenSweepEndPose, gardenPullOffPose)
+                .constant(gardenPullOffPose);
 
-        // Intake -> Cycle 2 Launch (Initial Cell OR Opposite Cell around Red A-frame at x=47.3)
-        Pose cycle2Start = intakeFromFlower ? flowerApproachPose : gardenSweepEndPose;
-        intakeToShoot2Initial = curve(cycle2Start, poses.of(36.0, 26.0, 110.0), shootInitialPose)
-                .linear(cycle2Start, shootInitialPose);
-        intakeToShoot2Opposite = curve(
-                cycle2Start,
-                poses.of(28.0, 82.0, 225.0),   // Stay well left of Red A-frame leg (x = 47.3)
+        // Pull-Off -> Cycle 2 Launch into Opposite Cell (curves safely left of Red A-frame at x=47.3)
+        pullOffToShoot2Opposite = curve(
+                gardenPullOffPose,
+                poses.of(26.0, 64.0, 270.0),
                 poses.of(34.0, 118.0, 270.0),
                 shootOppositePose
-        ).linear(cycle2Start, shootOppositePose);
+        ).linear(gardenPullOffPose, shootOppositePose);
 
-        // Cycle 2 Launch -> Leave + Auto Park (staying clear of A-frame at x=47.3, y=[51,93])
+        // Alternative Cycle 2 Launch back into Initial Cell (backup Tip #1 if toggled via G1 Y)
+        pullOffToShoot2Initial = line(gardenPullOffPose, shootInitialPose)
+                .linear(gardenPullOffPose, shootInitialPose);
+
+        // Cycle 2 Launch -> Leave + Auto Park
+        shootOppositeToPark = line(shootOppositePose, parkPose)
+                .linear(shootOppositePose, parkPose);
+
         shootInitialToPark = curve(
                 shootInitialPose,
                 poses.of(28.0, 44.0, 135.0),
                 poses.of(28.0, 84.0, 180.0),
                 parkPose
         ).linear(shootInitialPose, parkPose);
-
-        shootOppositeToPark = line(shootOppositePose, parkPose)
-                .linear(shootOppositePose, parkPose);
     }
 
     private void enterState(AutoState next) {
@@ -411,24 +414,28 @@ public abstract class BioBuzzAutoBase extends OpMode {
                 follower.hold(shootInitialPose);
                 break;
 
-            case DRIVE_TO_INTAKE_APPROACH:
-                follower.follow(intakeFromFlower ? shoot1ToFlowerApproach : shoot1ToGardenApproach);
+            case DRIVE_TO_GARDEN_ENTRY:
+                follower.follow(shoot1ToGardenEntry);
                 break;
 
-            case DRIVE_TO_INTAKE:
-                follower.follow(intakeFromFlower ? flowerApproachToIntake : gardenSweep);
+            case DIP_INTO_GARDEN:
+                follower.follow(gardenEntryToWall);
                 break;
 
-            case INTAKE_DWELL:
-                follower.hold(intakeFromFlower ? flowerIntakePose : gardenSweepEndPose);
+            case SWEEP_GARDEN:
+                follower.follow(gardenStrafeSweep);
                 break;
 
-            case BACKOUT_FROM_INTAKE:
-                follower.follow(flowerIntakeToBackout);
+            case GARDEN_DWELL:
+                follower.hold(gardenSweepEndPose);
+                break;
+
+            case PULL_OFF_GARDEN:
+                follower.follow(gardenEndToPullOff);
                 break;
 
             case DRIVE_TO_SHOOT_2:
-                follower.follow(secondCycleOppositeCell ? intakeToShoot2Opposite : intakeToShoot2Initial);
+                follower.follow(secondCycleOppositeCell ? pullOffToShoot2Opposite : pullOffToShoot2Initial);
                 break;
 
             case SHOOT_2:
@@ -436,8 +443,6 @@ public abstract class BioBuzzAutoBase extends OpMode {
                 break;
 
             case DRIVE_TO_PARK:
-                // Use the prebuilt path from whichever launch pose we are at, or a safe corridor
-                // curve if triggered mid-routine by FORCE_PARK_TIME_SEC.
                 Pose current = follower.pose();
                 if (current.distance(shootOppositePose) < 8.0) {
                     follower.follow(shootOppositeToPark);
